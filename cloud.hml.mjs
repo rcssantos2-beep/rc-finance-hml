@@ -1,81 +1,56 @@
-import * as INBOX from './hml-inbox.mjs';
-import {deriveVaultBytes,vaultKeyFromBytes,trustDevice,parseTrust,unlockTrusted,wipe,random,b64,makeGeneration} from './digital-core.mjs';
-import {allowedOrigin,supported,enroll,getPrf,diagnostic} from './webauthn.mjs';
-const $=id=>document.getElementById(id), V=window.RCFVault, owner='rcf-digital-hml-only', origin=location.origin;
-const PREFIX='rcf-unified-hml.v1.', TRUST=PREFIX+'trust', ROW=PREFIX+'cipher-vault', AUTH=PREFIX+'mock-auth';
-window.RCFInboxHML=INBOX;
-const FAKE_PASS='HML-FICTICIO-16+', TTL=3600_000, IDLE=300_000;
-let auth=null,key=null,initial=null,salt=null,started=false,operation=0,busy=false,activity=Date.now(),aborter=null;
-const msg=t=>{$('gate-msg').textContent=t};
-const get=k=>localStorage.getItem(k),put=(k,v)=>localStorage.setItem(k,JSON.stringify(v)),del=k=>localStorage.removeItem(k);
-const parse=k=>JSON.parse(get(k)||'null');
+import './hml-config.mjs';
+'use strict';
+(()=>{
+const $=id=>document.getElementById(id), msg=t=>{$('gate-msg').textContent=t}, cfg=window.RCF_CONFIG||{},V=window.RCFVault;
+const copy=x=>JSON.parse(JSON.stringify(x));let session=null,mode=null,memory=null,rev=0,factor=null,enrollment=null,started=false,key=null,salt=null,uid=null,initial=null,gateRow=null,allowMigration=false;
+let generation=0,clockStart=0,deadline=0,modules=null,busyQuick=false;
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const trustKey='rcf-prf-v1:'+location.origin+':'+String(cfg.url||'');
+const ownerFor=id=>cfg.url+'|'+id;
+const noStore={cache:'no-store',redirect:'error',credentials:'omit'};
+const current=n=>{if(n!==generation)throw Error('Sessão cancelada.');};
+const removeTrust=()=>{try{localStorage.removeItem(trustKey)}catch{}};
+let opting=null,quick=null,forget=null;
 const seed=()=>JSON.parse($('base-data').textContent);
-const copy=x=>JSON.parse(JSON.stringify(x));
-const sha=async s=>b64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))));
-const validContext=()=>allowedOrigin(origin)&&window===window.top&&isSecureContext&&!!V;
-function currentRow(){let r=parse(ROW);if(r)V.verify(r,r.revision);return r}
-function currentMockAuth(){return parse(AUTH)}
-function wipeMemory(){if($('hml-inbox-controls'))$('hml-inbox-controls').hidden=true;aborter?.abort();aborter=null;operation++;auth=null;key=null;initial=null;salt=null}
-function explicitRevoke(){del(TRUST);del(AUTH)}
-function lock(scope='explicit'){if(scope!=='idle')explicitRevoke();wipeMemory();$('app-shell').hidden=true;$('app-shell').inert=true;location.reload();}
-function checkActive(n){if(n!==operation)throw Error('Operação cancelada')}
-async function authenticateMock(){const n=++operation;explicitRevoke();let accessToken='MOCK_HML_ONLY_'+b64(random(32)),created=Date.now(),expires=created+TTL,generation=makeGeneration();const digest=await sha(accessToken);checkActive(n);const metadata={kind:'MOCK_AAL2_ONLY',owner,generation,digest,created,expires,aal:'aal2'};put(AUTH,metadata);auth={accessToken,...metadata};return auth}
-async function verifyMock(token,gen){const a=currentMockAuth(),n=operation;if(!a||a.kind!=='MOCK_AAL2_ONLY'||a.owner!==owner||a.aal!=='aal2'||a.generation!==gen||Date.now()<a.created||Date.now()>=a.expires||typeof token!=='string'||!token.startsWith('MOCK_HML_ONLY_')||await sha(token)!==a.digest)throw Error('Sessão simulada expirada, revogada ou inválida. Faça login completo.');checkActive(n);return {...a,accessToken:token}}
-function validTrust(){return parseTrust(get(TRUST),{origin,owner})}
-async function openRow(row,k){return {state:await V.open(row,k,owner,row.revision,row.salt),revision:row.revision}}
-async function vaultRequest(method,body){
- const n=operation,k=key;if(!auth||!k||!started||!['GET','REFRESH','POST'].includes(method))throw Error('Cofre bloqueado ou operação inválida');
- await verifyMock(auth.accessToken,auth.generation);checkActive(n);
- const row=currentRow();if(!row||row.salt!==salt)throw Error('Identidade do cofre mudou');
- if(method==='GET'||method==='REFRESH'){const x=await openRow(row,k);checkActive(n);return x}
- if(body.revision!==row.revision||auth.expires<=Date.now())throw Error('Revisão divergente; recarregue antes de gravar');
- const envelope=await V.seal(body.state,k,owner,row.revision+1,salt);checkActive(n);
- // Mock database only. With no lock API, refuse mutation to avoid pretending CAS is reliable.
- if(!navigator.locks?.request)throw Error('Gravação simulada indisponível sem suporte a bloqueio entre abas');
- return navigator.locks.request(PREFIX+'write-lock',async()=>{
-  checkActive(n);await verifyMock(auth.accessToken,auth.generation);checkActive(n);
-  const latest=currentRow();if(latest.revision!==row.revision||latest.salt!==salt)throw Error('Outra sessão modificou os dados; sincronize');
-  put(ROW,envelope);const saved=currentRow();if(saved.data!==envelope.data)throw Error('Gravação não confirmada');const x=await openRow(saved,k);checkActive(n);return x;
- });
-}
-function start(){if(started||!key||!initial||!auth)return;started=true;activity=Date.now();$('gate').hidden=true;$('app-shell').hidden=false;$('app-shell').inert=false;document.body.classList.remove('rc-gated');$('hml-inbox-controls').hidden=false;const s=document.createElement('script');s.src='./app.js';s.onerror=()=>lock('idle');document.body.append(s)}
-window.RCFCloud={get mode(){return started?'remote':null},get migrationEnabled(){return false},get encrypted(){return started&&!!key},initial(){if(!initial||!started)throw Error('Cofre bloqueado');const i=initial;initial=null;return copy(i)},request:vaultRequest,lock};
-function refreshGate(){try{$('quick').hidden=!supported()||!validTrust();$('quick').disabled=false}catch{$('quick').hidden=true;$('quick').disabled=true;del(TRUST)}$('opt-in').disabled=!supported();if(!$('opt-in').disabled)return;msg('Biometria/PRF não oferecida neste navegador isolado. Login completo continua disponível.')}
-function controlsDisabled(b){busy=b;for(const id of ['quick','full-login','unlock-password','opt-in'])$(id).disabled=b;if(!b&&!supported())$('opt-in').disabled=true}
-async function enrollTrust(raw,ctx){const n=operation;aborter=new AbortController();let prf;
- try{const {initialPrf,...registration}=await enroll({owner,signal:aborter.signal});prf=initialPrf;checkActive(n);if(!prf)prf=await getPrf({...registration,signal:aborter.signal});checkActive(n);await verifyMock(auth.accessToken,auth.generation);checkActive(n);
-  const trust=await trustDevice({...ctx,...registration,prf,rawKey:raw,accessToken:auth.accessToken,generation:auth.generation,authExpires:auth.expires});checkActive(n);put(TRUST,trust);return true
- }catch(e){del(TRUST);if(n===operation)alert('A digital não foi ativada. '+diagnostic(e)+'. O cofre continua protegido pela senha de teste. Se houver erro, envie somente o código HML-D.');return false}finally{wipe(prf);aborter=null}
-}
-async function passwordUnlock(){
- if(busy)return;controlsDisabled(true);let p=$('hml-pass').value,raw;const n=operation;
- try{
-  if(p!==FAKE_PASS)throw Error('Use exclusivamente a frase fictícia indicada no teste.');
-  if(!auth)throw Error('Simule o login com TOTP primeiro');
-  await verifyMock(auth.accessToken,auth.generation);checkActive(n);
-  let row=currentRow();salt=row?.salt||V.newSalt();raw=await deriveVaultBytes(p,salt);checkActive(n);key=await vaultKeyFromBytes(raw);checkActive(n);
-  if(!row){if(!navigator.locks?.request)throw Error('O navegador não permite inicialização segura do laboratório');row=await V.seal(seed(),key,owner,1,salt);checkActive(n);await navigator.locks.request(PREFIX+'write-lock',()=>{checkActive(n);if(currentRow())throw Error('Cofre criado em outra aba');put(ROW,row)});}
-  initial=await openRow(row,key);checkActive(n);
-  if($('opt-in').checked&&supported())await enrollTrust(raw,{origin,owner,vaultSalt:salt});
-  checkActive(n);start()
- }catch(e){if(n===operation){key=null;salt=null;initial=null;msg(e.message);}}finally{wipe(raw);p='';$('hml-pass').value='';controlsDisabled(false)}
-}
-async function quickUnlock(){
- if(busy)return;controlsDisabled(true);const n=operation;aborter=new AbortController();let prf;
- try{const trust=validTrust();prf=await getPrf({credentialId:trust.credentialId,prfSalt:trust.prfSalt,signal:aborter.signal});checkActive(n);
-  const unlocked=await unlockTrusted(trust,{origin,owner,credentialId:trust.credentialId,prf});checkActive(n);auth=await verifyMock(unlocked.accessToken,trust.generation);checkActive(n);
-  const row=currentRow();if(!row||row.salt!==trust.vaultSalt)throw Error('Cofre diferente; repita login e senha');key=unlocked.key;salt=trust.vaultSalt;initial=await openRow(row,key);checkActive(n);start();
- }catch(e){if(n===operation){auth=null;key=null;salt=null;initial=null;msg('Não foi possível desbloquear: '+diagnostic(e)+'. Repita login completo.');}}finally{wipe(prf);aborter=null;controlsDisabled(false)}
-}
-async function login(){if(busy)return;controlsDisabled(true);try{await authenticateMock();$('quick').hidden=true;$('full-login').hidden=true;$('password-step').hidden=false;activity=Date.now();msg('Sessão AAL2 apenas simulada. Nenhum serviço externo.');$('hml-pass').focus()}catch(e){msg(e.message)}finally{controlsDisabled(false)}}
-if(!validContext()){for(const id of ['quick','full-login','unlock-password','opt-in','forget'])$(id).disabled=true;msg('Origem não autorizada para este laboratório. Utilize localhost ou preview isolado do projeto HML.');}
-else{
- refreshGate();$('quick').addEventListener('click',quickUnlock);$('full-login').addEventListener('click',login);$('unlock-password').addEventListener('click',passwordUnlock);$('forget').addEventListener('click',()=>lock('explicit'));
- $('hml-pass').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();passwordUnlock()}});
- for(const ev of ['pointerdown','keydown','touchstart','scroll'])window.addEventListener(ev,()=>{activity=Date.now()},{passive:true});
- const idle=()=>{if(auth&&(Date.now()-activity>=IDLE||Date.now()>=auth.expires||Date.now()<auth.created))lock('idle')};
- setInterval(idle,1000);document.addEventListener('visibilitychange',idle);
- // Revoking or rotating mock authorization in another tab locks this tab too.
- window.addEventListener('storage',e=>{if(e.key===AUTH&&auth&&currentMockAuth()?.generation!==auth.generation)lock('idle')});
- window.addEventListener('pagehide',()=>{wipeMemory();$('app-shell').hidden=true;$('app-shell').inert=true});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
-}
+const configured=()=>window===window.top&&isSecureContext&&location.origin===cfg.trustedOrigin&&location.pathname===cfg.trustedPath&&cfg.url==='https://keaytkilekqitvwpvpwq.supabase.co'&&/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(cfg.url||'')&&(/^sb_publishable_[A-Za-z0-9_-]+$/.test(cfg.publishableKey||'')||isAnon(cfg.publishableKey));
+function claims(token){try{return JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))}catch{return {}}}
+function isAnon(k){return typeof k==='string'&&claims(k).role==='anon'}
+async function auth(path,body,token){if(!configured())throw Error('Projeto inválido.');let r=await fetch(cfg.url+'/auth/v1/'+path,{method:body===undefined?'GET':'POST',headers:{apikey:cfg.publishableKey,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body),...noStore,signal:AbortSignal.timeout(25000)});let j=await r.json().catch(()=>({}));if(!r.ok)throw Error('Autenticação indisponível ou dados inválidos. Verifique o projeto, a senha e o código.');return j}
+function validClaims(t,level='aal2'){const c=claims(t);let now=Date.now();return typeof t==='string'&&t.length<=5000&&c.iss===cfg.url+'/auth/v1'&&c.aud==='authenticated'&&c.role==='authenticated'&&c.aal===level&&uuid.test(c.sub||'')&&uuid.test(c.session_id||'')&&Number.isSafeInteger(c.exp)&&c.exp*1000>now+5000&&Number.isSafeInteger(c.iat)&&c.iat*1000<=now+60000&&(level!=='aal2'||Array.isArray(c.amr)&&c.amr.some(a=>a.method==='totp'))?c:null;}
+function alive(){return !!(session?.access_token&&validClaims(session.access_token)&&Date.now()>=clockStart&&Date.now()<deadline);}
+async function verified(token,expected,level='aal2'){const c=validClaims(token,level);if(!c||expected&&c.sub!==expected)throw Error('Sessão inválida ou segundo fator ausente.');const u=await auth('user',undefined,token);if(!validClaims(token,level)||u.id!==c.sub||level==='aal2'&&!(u.factors||[]).some(f=>f.factor_type==='totp'&&f.status==='verified'))throw Error('Identidade ou segundo fator não confirmados pelo servidor.');return {c,u};}
+async function checkSession(){let n=generation,t=session?.access_token;try{if(!alive())throw Error('Sessão expirada.');await verified(t,uid);current(n);if(!alive())throw Error('Sessão expirada.');}catch(e){if(n===generation&&mode==='remote')lock(true);throw e;}}
+async function rpc(name,data){const n=generation;await checkSession();const r=await fetch(cfg.url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify(data||{}),...noStore,signal:AbortSignal.timeout(25000)});current(n);if(r.status===401||r.status===403){lock(true);throw Error('Autenticação recusada. Faça login novamente.');}if(!alive()){lock(true);throw Error('Sessão expirada.');}let v;try{v=await r.json()}catch{throw Error('Resposta do banco indisponível.')}if(!r.ok)throw Error(r.status===409||v.code==='40001'?'Outra sessão modificou os dados. Preserve alterações não salvas.':'Cofre remoto indisponível ou não configurado. Verifique o SQL de instalação.');return v}
+function row(r){if(!r||typeof r.migration_enabled!=='boolean'||!Number.isSafeInteger(r.revision)||r.revision<0||((r.revision===0)!==(r.state===null)))throw Error('Resposta inválida do cofre.');if(r.revision)V.verify(r.state,r.revision);return r;}
+async function read(){const r=row(await rpc('rcf_vault_read',{}));allowMigration=r.migration_enabled;return r;}
+async function decoded(r){const n=generation;if(!r.revision||!key)throw Error('Cofre não inicializado.');const state=await V.open(r.state,key,uid,r.revision,salt);current(n);return {state,revision:r.revision};}
+async function write(expected,state){const n=generation;if(!key)throw Error('Cofre bloqueado.');const envelope=await V.seal(state,key,uid,expected+1,salt);current(n);const r=row(await rpc('rcf_vault_write',{expected_revision:expected,new_state:envelope}));current(n);if(r.revision!==expected+1||['format','version','revision','salt','iv','data'].some(k=>r.state[k]!==envelope[k]))throw Error('Resposta de gravação inconsistente. Sincronize para confirmar.');allowMigration=r.migration_enabled;return decoded(r);}
+window.RCFCloud={get mode(){return mode},get migrationEnabled(){return mode==='remote'&&allowMigration},get encrypted(){return mode==='remote'&&!!key},initial(){if(mode==='demo')return {state:copy(memory),revision:rev};if(!initial)throw Error('Cofre não carregado.');let r=initial;initial=null;return r;},async request(method,body){if(mode==='demo'){if(method==='POST'){if(body.revision!==rev)throw Error('Revisão de teste desatualizada');memory=copy(body.state);rev++;}return {state:copy(memory),revision:rev};}if(mode!=='remote'||!key)throw Error('Sessão não iniciada.');if(method==='GET'||method==='REFRESH')return decoded(await read());if(method!=='POST')throw Error('Operação inválida');return write(body.revision,body.state);},lock(){return lock(true)}};
+function hideSecrets(){$('password').value='';$('mfa-code').value='';$('mfa-help').textContent='';$('vault-pass').value='';$('vault-confirm').value='';}
+function clearMemory(){generation++;session=null;mode=null;memory=null;key=null;salt=null;uid=null;initial=null;gateRow=null;allowMigration=false;factor=null;enrollment=null;clockStart=0;deadline=0;hideSecrets();$('app-shell').hidden=true;$('app-shell').inert=true;}
+function lock(explicit){let token=session?.access_token;if(explicit)removeTrust();clearMemory();if(explicit&&token)fetch(cfg.url+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+token},...noStore,keepalive:true}).catch(()=>{});location.reload()}
+function installSession(token,c,expires){session={access_token:token};uid=c.sub;clockStart=Date.now();deadline=Math.min(c.exp*1000,clockStart+3600000,expires??Infinity);}
+async function getModules(){if(!modules)modules=Promise.all([import('./digital-core.mjs'),import('./webauthn.mjs')]);return modules;}
+function trustRecord(d){const s=localStorage.getItem(trustKey);if(!s)return null;const raw=JSON.parse(s),prefix=cfg.url+'|';if(typeof raw.owner!=='string'||!raw.owner.startsWith(prefix)||!uuid.test(raw.owner.slice(prefix.length)))throw Error('Confiança inválida.');return d.parseTrust(s,{origin:location.origin,owner:raw.owner});}
+async function quickUnlock(){if(busyQuick||session||started)return;busyQuick=true;$('demo-start').disabled=true;const n=++generation;let prf;try{const [d,w]=await getModules();if(!w.supported())throw Error('PRF indisponível.');const t=trustRecord(d);if(!t)throw Error('Confiança expirada.');prf=await w.getPrf({credentialId:t.credentialId,prfSalt:t.prfSalt});current(n);const unlocked=await d.unlockTrusted(t,{origin:location.origin,owner:t.owner,credentialId:t.credentialId,prf});current(n);const id=t.owner.slice((cfg.url+'|').length);if(id!==cfg.hmlOnlyOwner)throw Error('Conta fora do escopo fictício.');const {c}=await verified(unlocked.accessToken,id);current(n);installSession(unlocked.accessToken,c,t.expires);key=unlocked.key;salt=t.vaultSalt;const r=await read();current(n);if(!r.revision||r.state.salt!==salt)throw Error('Cofre alterado. Use a frase-senha.');initial=await decoded(r);current(n);start('remote');}catch{if(n===generation){removeTrust();session=null;key=null;salt=null;uid=null;initial=null;clockStart=0;deadline=0;quick.hidden=true;msg('Não foi possível desbloquear com o aparelho. Entre com senha e segundo fator.');}}finally{prf?.fill(0);busyQuick=false;$('demo-start').disabled=false;}}
+async function preparePrf(){if(!configured()||cfg.enablePrf!==true||cfg.trustedOrigin!==location.origin||cfg.trustedPath!==location.pathname||!isSecureContext||window!==window.top)return;try{const [d,w]=await getModules();if(!w.supported()||started)return;
+ opting=document.createElement('input');opting.type='checkbox';opting.id='rcf-prf-opt-in';const label=document.createElement('label');label.append(opting,document.createTextNode(' Confiar neste aparelho por até 60 minutos (opcional).'));$('vault-form').querySelector('button[type=submit]').before(label);
+ quick=document.createElement('button');quick.type='button';quick.textContent='Desbloquear com o aparelho';quick.id='rcf-prf-quick';quick.hidden=true;quick.addEventListener('click',quickUnlock);$('login-form').before(quick);try{quick.hidden=!trustRecord(d)}catch{removeTrust();}
+ forget=document.createElement('button');forget.type='button';forget.id='rcf-prf-forget';forget.textContent='Revogar confiança neste aparelho';forget.hidden=quick.hidden;forget.addEventListener('click',()=>lock(true));$('login-form').before(forget);
+ }catch{/* Retain password-only access. */}}
+async function enrollPrf(raw,n){let prf;try{const [d,w]=await getModules();if(!w.supported())return;await checkSession();current(n);const registration=await w.enroll({owner:ownerFor(uid)});prf=registration.initialPrf;current(n);if(!prf)prf=await w.getPrf(registration);current(n);await checkSession();const t=await d.trustDevice({origin:location.origin,owner:ownerFor(uid),vaultSalt:salt,credentialId:registration.credentialId,prfSalt:registration.prfSalt,prf,rawKey:raw,accessToken:session.access_token,generation:d.makeGeneration(),authExpires:deadline});current(n);localStorage.setItem(trustKey,JSON.stringify(t));}catch{if(n===generation){removeTrust();alert('Digital não ativada; cofre permanece protegido pela frase-senha.');}}finally{prf?.fill(0);}}
+function start(m){if(started)return;started=true;mode=m;if(m==='demo')memory=seed();$('gate').hidden=true;$('app-shell').hidden=false;$('app-shell').inert=false;document.body.classList.remove('rc-gated');let s=document.createElement('script');s.src='./app.js';s.onerror=()=>{location.reload()};document.body.append(s);}
+$('demo-start').addEventListener('click',()=>{if(!session&&!busyQuick){generation++;start('demo')}});
+$('gate-restart').addEventListener('click',()=>window.RCFCloud.lock());
+$('login-form').addEventListener('submit',async e=>{e.preventDefault();if(busyQuick||started)return;if(!configured()){msg('Ambiente remoto não configurado.');return;}const n=++generation;$('demo-start').disabled=true;removeTrust();if(quick)quick.hidden=true;let b=e.target.querySelector('button');b.disabled=true;let password=$('password').value;try{const enteredEmail=$('email').value.trim();if(enteredEmail!==cfg.hmlOnlyEmail)throw Error('Use apenas a conta fictícia indicada na HML.');const {access_token:t}=await auth('token?grant_type=password',{email:enteredEmail,password});current(n);const {c,u}=await verified(t,cfg.hmlOnlyOwner,'aal1');current(n);session={access_token:t};uid=c.sub;clockStart=Date.now();deadline=Math.min(c.exp*1000,clockStart+3600000);factor=(u.factors||[]).find(f=>f.factor_type==='totp'&&f.status==='verified');if(!factor){enrollment=await auth('factors',{factor_type:'totp',friendly_name:'RC Finance'},t);current(n);factor={id:enrollment.id};$('mfa-help').textContent='No autenticador, adicione manualmente uma chave TOTP: '+enrollment.totp.secret+'. Não compartilhe essa chave. Depois digite o código de seis dígitos.';enrollment=null;}else{$('mfa-help').textContent='Informe o código de seis dígitos do seu autenticador.';}$('login-form').hidden=true;$('mfa-form').hidden=false;$('demo-start').hidden=true;$('gate-restart').hidden=false;msg('');$('mfa-code').focus();}catch(err){if(n===generation){session=null;uid=null;msg(err.message);}}finally{password='';$('password').value='';b.disabled=false;$('demo-start').disabled=false;}});
+$('mfa-form').addEventListener('submit',async e=>{e.preventDefault();const n=generation;let b=e.target.querySelector('button');b.disabled=true;let code=$('mfa-code').value.trim();try{if(!/^\d{6}$/.test(code))throw Error('Código inválido.');if(!session||Date.now()>=deadline)throw Error('Sessão expirada.');if(!alive()){const ch=await auth('factors/'+encodeURIComponent(factor.id)+'/challenge',{},session.access_token);current(n);const {access_token:t}=await auth('factors/'+encodeURIComponent(factor.id)+'/verify',{challenge_id:ch.id,code},session.access_token);current(n);const {c}=await verified(t,uid);current(n);installSession(t,c,deadline);}await checkSession();current(n);$('mfa-help').textContent='';factor=null;enrollment=null;gateRow=await read();current(n);$('mfa-form').hidden=true;$('vault-form').hidden=false;$('vault-confirm-wrap').hidden=gateRow.revision!==0;$('vault-confirm').required=gateRow.revision===0;$('vault-help').textContent=gateRow.revision?'Use a mesma frase-senha do cofre em todos os aparelhos.':'Crie uma frase-senha exclusiva (preferencialmente cinco ou mais palavras aleatórias). Guarde-a em local seguro. A senha não é enviada à nuvem; não existe redefinição nem recuperação. O novo cofre começa com dados fictícios.';$('vault-pass').focus();msg('');}catch(err){if(n===generation)msg(err.message);}finally{code='';$('mfa-code').value='';b.disabled=false;}});
+$('vault-form').addEventListener('submit',async e=>{e.preventDefault();const n=generation;let b=e.target.querySelector('button');b.disabled=true;let pass=$('vault-pass').value,p2=$('vault-confirm').value,raw;try{await checkSession();current(n);if(!gateRow)throw Error('Sessão expirada. Reabra o acesso.');if(!gateRow.revision&&pass!==p2)throw Error('As frases-senha não coincidem.');salt=gateRow.revision?gateRow.state.salt:V.newSalt();if(opting?.checked){const [d]=await getModules();raw=await d.deriveVaultBytes(pass,salt);current(n);key=await d.vaultKeyFromBytes(raw);}else key=await V.derive(pass,salt);current(n);const fresh=await read();current(n);if(fresh.revision!==gateRow.revision||fresh.revision&&fresh.state.salt!==salt)throw Error('Cofre mudou durante login. Reabra a sessão.');initial=fresh.revision?await decoded(fresh):await write(0,seed());current(n);gateRow=null;if(raw)await enrollPrf(raw,n);current(n);start('remote');}catch(err){if(n===generation){key=null;salt=null;initial=null;msg(err.message+' Se outro aparelho criou o cofre agora, volte ao início.');}}finally{raw?.fill(0);pass='';p2='';$('vault-pass').value='';$('vault-confirm').value='';b.disabled=false;}});
+// Lock both pending and authenticated sessions, keeping only valid PRF trust on idle.
+let activity=Date.now();for(const ev of ['pointerdown','keydown','touchstart','scroll'])window.addEventListener(ev,()=>{activity=Date.now()},{passive:true});
+function gateIdle(){if(session&&(Date.now()<clockStart||Date.now()>=deadline||Date.now()-activity>=300000))lock(false)}
+let checking=false;async function live(){gateIdle();if(checking||!alive())return;checking=true;const n=generation;try{await checkSession()}catch{if(n===generation)lock(true)}finally{checking=false}}
+setInterval(gateIdle,1000);setInterval(live,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)live();else gateIdle()});window.addEventListener('storage',e=>{if(e.key===trustKey&&session)lock(false)});window.addEventListener('pagehide',()=>{clearMemory()});window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+preparePrf();
+if(!configured()){ $('login-form').querySelector('button').disabled=true;msg('Ambiente remoto ainda não configurado.'); }
+// HML: service worker is intentionally disabled; no offline caching of test login.
+})();

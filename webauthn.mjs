@@ -1,6 +1,6 @@
 import {random,b64,decode,wipe} from './digital-core.mjs';
 // Only this explicitly isolated preview. Never run on production origin.
-export function allowedOrigin(origin){try{const u=new URL(origin);return (u.origin===origin&&u.protocol==='http:'&&u.hostname==='localhost')||(u.origin===origin&&u.protocol==='https:'&&u.hostname==='rcssantos2-beep.github.io'&&['/rc-finance-hml/','/rc-finance-hml/index.html'].includes(globalThis.location?.pathname))}catch{return false}}
+export function allowedOrigin(origin){try{const u=new URL(origin);const c=globalThis.window?.RCF_CONFIG;return c?.enablePrf===true&&u.origin===origin&&u.protocol==='https:'&&origin===c.trustedOrigin&&globalThis.location?.pathname===c.trustedPath}catch{return false}}
 const MESSAGES={
  'HML-D01':'Contexto seguro ou API WebAuthn indisponível',
  'HML-D02':'Cadastro de chave interrompido ou recusado pelo Android',

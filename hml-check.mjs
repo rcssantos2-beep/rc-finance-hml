@@ -17,7 +17,7 @@ if (typeof document !== 'undefined') {
   const button=document.getElementById('hml-backend-check'), output=document.getElementById('hml-backend-result');
   if (button&&output) button.addEventListener('click',async()=>{
     button.disabled=true; output.textContent='Verificando acesso anônimo ao Supabase de homologação…';
-    try { const r=await verifyIsolation(); output.textContent=r.every(t=>t.blocked)?'Acesso anônimo bloqueado nas duas tabelas de homologação. Autenticação real ainda não testada.':'Resultado inesperado: '+r.map(t=>t.path+': HTTP '+t.status).join('; ')+'; não liberar a integração.'; }
+    try { const r=await verifyIsolation(); output.textContent=r.every(t=>t.blocked)?'Acesso anônimo bloqueado nas duas tabelas de homologação.':'Resultado inesperado: '+r.map(t=>t.path+': HTTP '+t.status).join('; ')+'; não liberar a integração.'; }
     catch { output.textContent='Não foi possível verificar a homologação; não liberar a integração.'; }
     finally { button.disabled=false; }
   });
