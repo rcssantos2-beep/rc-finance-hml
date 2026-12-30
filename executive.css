@@ -1,0 +1,39 @@
+/* Executive dashboard only. */
+.ex-dashboard .ex-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:10px 0 14px;align-items:stretch}
+.ex-dashboard .ex-metric{min-width:0;margin:0;padding:0;background:#fff;border:1px solid #dbe6e1;border-radius:12px;overflow:hidden;color:#20353a}
+.ex-dashboard .ex-metric-button{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;width:100%;height:100%;min-height:130px;gap:5px;padding:12px 11px;border:0;background:transparent;text-align:left;color:inherit;font:inherit;cursor:pointer;white-space:normal;box-sizing:border-box}
+.ex-dashboard .ex-metric-button:focus-visible{outline:2px solid #137c68;outline-offset:-3px;border-radius:10px}
+.ex-dashboard .ex-metric-button:hover{background:#137c6808}
+.ex-dashboard .ex-metric-label{display:block;line-height:1.25;font-size:.79rem;font-weight:600;min-height:2.5em;color:#385158}
+.ex-dashboard .ex-metric-value{display:block;line-height:1.18;font-size:clamp(1.02rem,4.3vw,1.55rem);font-weight:750;letter-spacing:-.035em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color:#192d35}
+.ex-dashboard .ex-metric-value.ex-negative{color:#a83e37}
+.ex-dashboard .ex-metric-note{display:block;font-size:.70rem;line-height:1.25;color:#5e7278;overflow-wrap:anywhere}
+.ex-dashboard .ex-metric-link{display:flex;align-items:center;gap:5px;font-size:.73rem;font-weight:650;color:#106b5b;margin-top:auto;padding-top:3px;line-height:1.15}
+.ex-dashboard .ex-metric-link span{font-size:1.15em}
+.ex-dashboard .ex-metric.ex-final{background:#eaf6ef;border-color:#a7cbbb}
+.ex-dashboard .ex-metric.ex-final .ex-metric-value:not(.ex-negative){color:#0b765f}
+.ex-modal-body{min-width:0}.ex-modal-value{font-size:1.65rem;font-weight:750;color:#192d35;margin:0 0 7px;font-variant-numeric:tabular-nums}
+.ex-modal-body .ex-record{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 10px;align-items:center;border-bottom:1px solid #e4ece8;padding:10px 0}
+.ex-modal-body .ex-record>div{grid-row:span 2;min-width:0;overflow-wrap:anywhere}.ex-modal-body .ex-record small{display:block;font-size:.76rem;line-height:1.35;color:#5e7278}.ex-modal-body .ex-record strong{white-space:nowrap;font-size:.92rem;text-align:right}.ex-modal-body .ex-record .btn{justify-self:end;min-height:34px}
+.ex-modal-close{padding-top:12px}.ex-modal-close .btn{width:100%}
+.ex-dashboard .ex-scenario small{display:block}.ex-dashboard .ex-settings{margin-top:10px}
+@media(min-width:760px){.ex-dashboard .ex-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.ex-dashboard .ex-metric-label{min-height:1.5em}.ex-dashboard .ex-metric-button{min-height:125px;padding:14px}}
+@media(max-width:340px){.ex-dashboard .ex-grid{grid-template-columns:1fr}.ex-dashboard .ex-metric-label{min-height:0}.ex-dashboard .ex-metric-button{min-height:0}.ex-dashboard .ex-metric-value{font-size:1.25rem}}
+
+/* Indicadores fixos do cenário, sem controles expansíveis. */
+.sc-panel .ex-grid{gap:8px;margin:12px 0}.sc-panel .ex-metric-button{min-height:90px;cursor:default;padding:10px}.sc-panel .ex-metric-label{min-height:2.5em}.sc-panel .ex-metric-value{font-size:clamp(1rem,4.5vw,1.4rem)}.sc-panel h3{margin:18px 0 7px}.sc-panel .wl-line{gap:8px}.sc-panel .rc-brief{margin:8px 0;padding:10px;background:#f7faf8;border:1px solid #e1e9e4;border-radius:10px}
+@media(min-width:760px){.sc-panel .ex-metric-button{min-height:80px}.sc-panel .ex-metric-label{min-height:1.5em}}
+
+/* Comparativo escolar legível, sem rolagem horizontal. */
+.sc-panel .sc-compare{display:grid;gap:8px;margin:10px 0 16px;min-width:0}
+.sc-panel .sc-day{min-width:0;background:#fff;border:1px solid #dbe6e1;border-radius:12px;padding:12px;margin:0;box-sizing:border-box}
+.sc-panel .sc-day-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px;padding-bottom:10px;border-bottom:1px solid #e5ece8}
+.sc-panel .sc-day-head>b{font-size:.9rem;color:#20353a}
+.sc-panel .sc-delta{font-size:.76rem;color:#526970;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.sc-panel .sc-balances{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:10px}
+.sc-panel .sc-balances>div{min-width:0;display:flex;flex-direction:column;gap:5px}
+.sc-panel .sc-balances>div+div{border-left:1px solid #e5ece8;padding-left:10px}
+.sc-panel .sc-balances span{font-size:.75rem;color:#526970;line-height:1.25}
+.sc-panel .sc-balances strong{font-size:clamp(.91rem,3.9vw,1.22rem);font-variant-numeric:tabular-nums;line-height:1.25;overflow-wrap:anywhere;color:#20353a}
+.sc-panel .sc-loss,.sc-panel .sc-balances strong.sc-loss{color:#a83e37}.sc-panel .sc-gain{color:#0b765f}
+@media(min-width:760px){.sc-panel .sc-compare{grid-template-columns:repeat(2,minmax(0,1fr))}}

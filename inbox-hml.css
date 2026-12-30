@@ -1,0 +1,2 @@
+.hml-inbox-controls {position:fixed;bottom:65px;right:8px;z-index:20;background:#eef5ff;color:#173557;border:1px solid #aabbd3;border-radius:8px;padding:8px;max-width:calc(100vw - 16px);font:12px system-ui;box-shadow:0 1px 5px #bbc7d7}
+.hml-inbox-controls[hidden]{display:none!important}.hml-inbox-controls select,.hml-inbox-controls button{font:inherit;margin:2px;padding:5px;border:1px solid #899fb9;border-radius:5px}.hml-inbox-controls span{display:block}
