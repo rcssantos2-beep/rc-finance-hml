@@ -1,6 +1,6 @@
 import * as INBOX from './hml-inbox.mjs';
 import {deriveVaultBytes,vaultKeyFromBytes,trustDevice,parseTrust,unlockTrusted,wipe,random,b64,makeGeneration} from './digital-core.mjs';
-import {allowedOrigin,supported,enroll,getPrf} from './webauthn.mjs';
+import {allowedOrigin,supported,enroll,getPrf,diagnostic} from './webauthn.mjs';
 const $=id=>document.getElementById(id), V=window.RCFVault, owner='rcf-digital-hml-only', origin=location.origin;
 const PREFIX='rcf-unified-hml.v1.', TRUST=PREFIX+'trust', ROW=PREFIX+'cipher-vault', AUTH=PREFIX+'mock-auth';
 window.RCFInboxHML=INBOX;
@@ -43,9 +43,9 @@ window.RCFCloud={get mode(){return started?'remote':null},get migrationEnabled()
 function refreshGate(){try{$('quick').hidden=!supported()||!validTrust();$('quick').disabled=false}catch{$('quick').hidden=true;$('quick').disabled=true;del(TRUST)}$('opt-in').disabled=!supported();if(!$('opt-in').disabled)return;msg('Biometria/PRF não oferecida neste navegador isolado. Login completo continua disponível.')}
 function controlsDisabled(b){busy=b;for(const id of ['quick','full-login','unlock-password','opt-in'])$(id).disabled=b;if(!b&&!supported())$('opt-in').disabled=true}
 async function enrollTrust(raw,ctx){const n=operation;aborter=new AbortController();let prf;
- try{let registration=await enroll({owner,signal:aborter.signal});checkActive(n);prf=await getPrf({...registration,signal:aborter.signal});checkActive(n);await verifyMock(auth.accessToken,auth.generation);checkActive(n);
+ try{const {initialPrf,...registration}=await enroll({owner,signal:aborter.signal});prf=initialPrf;checkActive(n);if(!prf)prf=await getPrf({...registration,signal:aborter.signal});checkActive(n);await verifyMock(auth.accessToken,auth.generation);checkActive(n);
   const trust=await trustDevice({...ctx,...registration,prf,rawKey:raw,accessToken:auth.accessToken,generation:auth.generation,authExpires:auth.expires});checkActive(n);put(TRUST,trust);return true
- }catch(e){del(TRUST);if(n===operation)alert('A digital não pôde ser ativada neste navegador. O cofre abre com a senha de teste; nenhum segredo foi salvo em claro.');return false}finally{wipe(prf);aborter=null}
+ }catch(e){del(TRUST);if(n===operation)alert('A digital não foi ativada. '+diagnostic(e)+'. O cofre continua protegido pela senha de teste. Se houver erro, envie somente o código HML-D.');return false}finally{wipe(prf);aborter=null}
 }
 async function passwordUnlock(){
  if(busy)return;controlsDisabled(true);let p=$('hml-pass').value,raw;const n=operation;
@@ -65,7 +65,7 @@ async function quickUnlock(){
  try{const trust=validTrust();prf=await getPrf({credentialId:trust.credentialId,prfSalt:trust.prfSalt,signal:aborter.signal});checkActive(n);
   const unlocked=await unlockTrusted(trust,{origin,owner,credentialId:trust.credentialId,prf});checkActive(n);auth=await verifyMock(unlocked.accessToken,trust.generation);checkActive(n);
   const row=currentRow();if(!row||row.salt!==trust.vaultSalt)throw Error('Cofre diferente; repita login e senha');key=unlocked.key;salt=trust.vaultSalt;initial=await openRow(row,key);checkActive(n);start();
- }catch(e){if(n===operation){auth=null;key=null;salt=null;initial=null;msg('Não foi possível desbloquear: '+e.message+' Repita login completo.');}}finally{wipe(prf);aborter=null;controlsDisabled(false)}
+ }catch(e){if(n===operation){auth=null;key=null;salt=null;initial=null;msg('Não foi possível desbloquear: '+diagnostic(e)+'. Repita login completo.');}}finally{wipe(prf);aborter=null;controlsDisabled(false)}
 }
 async function login(){if(busy)return;controlsDisabled(true);try{await authenticateMock();$('quick').hidden=true;$('full-login').hidden=true;$('password-step').hidden=false;activity=Date.now();msg('Sessão AAL2 apenas simulada. Nenhum serviço externo.');$('hml-pass').focus()}catch(e){msg(e.message)}finally{controlsDisabled(false)}}
 if(!validContext()){for(const id of ['quick','full-login','unlock-password','opt-in','forget'])$(id).disabled=true;msg('Origem não autorizada para este laboratório. Utilize localhost ou preview isolado do projeto HML.');}
